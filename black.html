@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Blackjack Multiplayer Completo</title>
+<style>
+body { font-family: Arial; background:#2b2b2b; color:#fff; display:flex; justify-content:center; padding:20px; }
+.game-container { text-align:center; background:#1a1a1a; padding:20px 40px; border-radius:15px; box-shadow:0 0 20px #000; max-width:1000px; width:100%; }
+.cards { display:flex; justify-content:center; margin:10px 0; }
+.card { width:60px; height:90px; background:#fff; color:#000; border-radius:8px; margin:0 5px; display:flex; justify-content:center; align-items:center; font-weight:bold; font-size:20px; }
+.controls button { padding:10px 20px; margin:5px; font-size:16px; border:none; border-radius:5px; cursor:pointer; }
+#hit { background:#4CAF50; color:#fff; }
+#stand { background:#f44336; color:#fff; }
+#double { background:#FFC107; color:#000; }
+#split { background:#9C27B0; color:#fff; }
+#startGame { background:#2196F3; color:#fff; }
+#addPlayer { background:#FF9800; color:#fff; }
+.player-section { margin:15px 0; }
+</style>
+</head>
+<body>
+<div class="game-container">
+<h1>Blackjack Multiplayer</h1>
+
+<div>
+<input type="text" id="playerName" placeholder="Nome giocatore">
+<input type="number" id="playerDeposit" min="1" value="100">
+<button id="addPlayer">Aggiungi giocatore</button>
+</div>
+
+<div id="playersList">
+<h3>Giocatori:</h3>
+<ul id="playersUl"></ul>
+</div>
+
+<div>
+<button id="startGame">Inizia partita</button>
+</div>
+
+<div class="hands">
+<div class="player-hand">
+<h2 id="currentPlayerName">Seleziona un giocatore</h2>
+<div id="player-cards" class="cards"></div>
+<p>Punteggio: <span id="player-score">0</span></p>
+<p>Soldi: $<span id="balance">0</span></p>
+<p>Puntata: $<span id="current-bet">0</span></p>
+</div>
+<div class="dealer-hand">
+<h2>Banco</h2>
+<div id="dealer-cards" class="cards"></div>
+<p>Punteggio: <span id="dealer-score">?</span></p>
+</div>
+</div>
+
+<div class="controls">
+<button id="hit">Carta</button>
+<button id="stand">Stai</button>
+<button id="double">Raddoppia</button>
+<button id="split">Split</button>
+<button id="nextPlayer">Prossimo giocatore</button>
+</div>
+
+<h2 id="result"></h2>
+</div>
+
+<script>
+const suits = ['♠','♥','♦','♣'];
+const values = ['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
+
+let deck = [];
+let dealerHand = [];
+let players = [];
+let currentPlayerIndex = 0;
+let gameOver = false;
+
+const playerCardsDiv = document.getElementById('player-cards');
+const dealerCardsDiv = document.getElementById('dealer-cards');
+const playerScoreSpan = document.getElementById('player-score');
+const dealerScoreSpan = document.getElementById('dealer-score');
+const resultH2 = document.getElementById('result');
+const balanceSpan = document.getElementById('balance');
+const currentPlayerNameH2 = document.getElementById('currentPlayerName');
+const playersUl = document.getElementById('playersUl');
+const currentBetSpan = document.getElementById('current-bet');
+
+document.getElementById('addPlayer').addEventListener('click', addPlayer);
+document.getElementById('startGame').addEventListener('click', startGame);
+document.getElementById('hit').addEventListener('click', hit);
+document.getElementById('stand').addEventListener('click', stand);
+document.getElementById('double').addEventListener('click', doubleBet);
+document.getElementById('split').addEventListener('click', splitHand);
+document.getElementById('nextPlayer').addEventListener('click', nextPlayer);
+
+function addPlayer(){
+    const name = document.getElementById('playerName').value.trim();
+    const deposit = parseInt(document.getElementById('playerDeposit').value);
+    if(name && deposit>0){
+        players.push({name, balance:deposit, hand:[], bet:0, finished:false});
+        updatePlayersList();
+        document.getElementById('playerName').value='';
+    }
+}
+
+function updatePlayersList(){
+    playersUl.innerHTML='';
+    players.forEach(p=>{
+        const li = document.createElement('li');
+        li.textContent = `${p.name} - $${p.balance}`;
+        playersUl.appendChild(li);
+    });
+}
+
+function createDeck(){
+    deck=[];
+    for(let suit of suits){
+        for(let value of values){
+            deck.push({suit,value});
+        }
+    }
+}
+
+function shuffleDeck(){
+    for(let i=deck.length-1;i>0;i--){
+        const j = Math.floor(Math.random()*(i+1));
+        [deck[i],deck[j]] = [deck[j],deck[i]];
+    }
+}
+
+function drawCard(){ return deck.pop(); }
+
+function getCardValue(card){
+    if(card.value==='A') return 11;
+    if(['J','Q','K'].includes(card.value)) return 10;
+    return parseInt(card.value);
+}
+
+function calculateScore(hand){
+    let score = hand.reduce((sum,c)=>sum+getCardValue(c),0);
+    let aces = hand.filter(c=>c.value==='A').length;
+    while(score>21 && aces>0){ score-=10; aces--; }
+    return score;
+}
+
+function startGame(){
+    if(players.length===0){ alert("Aggiungi almeno un giocatore!"); return; }
+    createDeck();
+    shuffleDeck();
+    dealerHand = [drawCard(), drawCard()];
+    currentPlayerIndex=0;
+
+    players.forEach(player=>{
+        let maxBet = player.balance;
+        let bet = parseInt(prompt(`${player.name}, quanto vuoi puntare? Max $${maxBet}`, "10"));
+        if(isNaN(bet)||bet<1) bet=1;
+        if(bet>maxBet) bet=maxBet;
+        player.bet=bet;
+        player.hand=[drawCard(),drawCard()];
+        player.finished=false;
+    });
+
+    selectCurrentPlayer();
+    resultH2.textContent='';
+    displayHands(false);
+}
+
+function selectCurrentPlayer(){
+    const player = players[currentPlayerIndex];
+    currentPlayerNameH2.textContent=player.name;
+    playerCardsDiv.innerHTML='';
+    player.hand.forEach(card=>{
+        const cardDiv = document.createElement('div');
+        cardDiv.className='card';
+        cardDiv.textContent=card.value+card.suit;
+        playerCardsDiv.appendChild(cardDiv);
+    });
+    balanceSpan.textContent=player.balance;
+    currentBetSpan.textContent=player.bet;
+    updatePlayerScore();
+    gameOver=false;
+    displayHands(false);
+}
+
+function displayHands(showDealerFull=false){
+    dealerCardsDiv.innerHTML='';
+    dealerHand.forEach((c,i)=>{
+        const cardDiv=document.createElement('div');
+        cardDiv.className='card';
+        cardDiv.textContent=(i===0 || showDealerFull)? c.value+c.suit : '?';
+        dealerCardsDiv.appendChild(cardDiv);
+    });
+    dealerScoreSpan.textContent=showDealerFull? calculateScore(dealerHand) : getCardValue(dealerHand[0]);
+}
+
+function updatePlayerScore(){
+    const player=players[currentPlayerIndex];
+    playerScoreSpan.textContent=calculateScore(player.hand);
+}
+
+function hit(){
+    if(gameOver) return;
+    const player=players[currentPlayerIndex];
+    player.hand.push(drawCard());
+    selectCurrentPlayer();
+    if(calculateScore(player.hand)>21) endTurnForPlayer();
+}
+
+function stand(){ if(gameOver) return; endTurnForPlayer(); }
+
+function doubleBet(){
+    const player=players[currentPlayerIndex];
+    if(player.balance>=player.bet){
+        player.balance-=player.bet;
+        player.bet*=2;
+        player.hand.push(drawCard());
+        selectCurrentPlayer();
+        endTurnForPlayer();
+    } else alert("Non hai abbastanza soldi per raddoppiare!");
+}
+
+function splitHand(){
+    const player=players[currentPlayerIndex];
+    if(player.hand.length===2 && player.hand[0].value===player.hand[1].value && player.balance>=player.bet){
+        alert("Split attivato: gestione base!");
+    } else alert("Non puoi splittare!");
+}
+
+function endTurnForPlayer(){
+    const player=players[currentPlayerIndex];
+    player.finished=true;
+    gameOver=true;
+    if(allPlayersFinished()) dealerTurn();
+}
+
+function allPlayersFinished(){ return players.every(p=>p.finished); }
+
+function dealerTurn(){
+    displayHands(true);
+    while(calculateScore(dealerHand)<17) dealerHand.push(drawCard());
+    displayHands(true);
+
+    resultH2.innerHTML='';
+    players.forEach(player=>{
+        const ps=calculateScore(player.hand);
+        const ds=calculateScore(dealerHand);
+        let message='';
+        if(ps>21){ player.balance-=player.bet; message=`${player.name} ha sballato! Perde $${player.bet}`; resultH2.innerHTML+=`<span style="color:red">${message}</span><br>`; }
+        else if(ds>21 || ps>ds){ player.balance+=player.bet; message=`${player.name} vince! Guadagna $${player.bet}`; resultH2.innerHTML+=`<span style="color:green">${message}</span><br>`; }
+        else if(ps<ds){ player.balance-=player.bet; message=`${player.name} perde! Perde $${player.bet}`; resultH2.innerHTML+=`<span style="color:red">${message}</span><br>`; }
+        else { message=`${player.name} pareggia.`; resultH2.innerHTML+=`<span style="color:yellow">${message}</span><br>`; }
+    });
+
+    updatePlayersList();
+}
+
+function nextPlayer(){
+    currentPlayerIndex++;
+    if(currentPlayerIndex>=players.length){
+        alert("Tutti i giocatori hanno completato il turno.");
+        return;
+    }
+    selectCurrentPlayer();
+}
+</script>
+</body>
+</html>
